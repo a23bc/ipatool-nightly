@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from package import TARGETS, create_package
-from manifest import create_manifest
+from manifest import create_manifest, release_notes
 
 
 class PackagingTests(unittest.TestCase):
@@ -50,6 +50,22 @@ class PackagingTests(unittest.TestCase):
         self.all_packages()
         manifest = create_manifest(self.dist, self.metadata)
         self.assertEqual({item["target"] for item in manifest["assets"]}, set(TARGETS))
+
+    def test_nightly_link_downloads_are_bound_to_the_published_run(self):
+        self.all_packages()
+        manifest = create_manifest(self.dist, self.metadata)
+        manifest.update({
+            "upstream_repository": "majd/ipatool",
+            "upstream_url": "https://github.com/majd/ipatool/commit/" + "a" * 40,
+            "workflow_run_url": "https://github.com/example/ipatool-nightly/actions/runs/123",
+        })
+        notes = release_notes(manifest)
+        for target in TARGETS:
+            self.assertIn(
+                f"https://nightly.link/example/ipatool-nightly/actions/runs/123/ipatool-{target}.zip",
+                notes,
+            )
+        self.assertNotIn("/workflows/nightly.yml/main/", notes)
 
     def test_corrupt_archive_is_rejected(self):
         self.all_packages()
