@@ -33,6 +33,9 @@ jobs:
     name: Resolve upstream and validate packaging
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       sha: ${{ steps.upstream.outputs.sha }}
       version: ${{ steps.upstream.outputs.version }}
