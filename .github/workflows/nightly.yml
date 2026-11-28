@@ -1,0 +1,186 @@
+name: Nightly builds
+
+on:
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nightly.yml'
+      - 'scripts/**'
+      - 'tests/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  resolve:
+    name: Resolve upstream and validate packaging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.upstream.outputs.sha }}
+      version: ${{ steps.upstream.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+      - name: Resolve current upstream main commit
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/resolve.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-metadata
+          path: metadata/build.json
+          if-no-files-found: error
+          retention-days: 90
+
+  test:
+    name: Upstream Go tests
+    needs: resolve
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: majd/ipatool
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go mod download && go mod verify
+      - run: go generate ./...
+      - run: go test -timeout 20m ./...
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: resolve
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-amd64
+            runner: macos-15-intel
+            goos: darwin
+            goarch: amd64
+            cgo: '1'
+            native: 'true'
+          - target: macos-arm64
+            runner: macos-15
+            goos: darwin
+            goarch: arm64
+            cgo: '1'
+            native: 'true'
+          - target: linux-amd64
+            runner: ubuntu-24.04
+            goos: linux
+            goarch: amd64
+            cgo: '0'
+            native: 'true'
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            cgo: '0'
+            native: 'true'
+          - target: windows-amd64
+            runner: windows-2025
+            goos: windows
+            goarch: amd64
+            cgo: '0'
+            native: 'true'
+          - target: windows-arm64
+            runner: windows-2025
+            goos: windows
+            goarch: arm64
+            cgo: '0'
+            native: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: majd/ipatool
+          ref: ${{ needs.resolve.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: upstream/go.mod
+          cache-dependency-path: upstream/go.sum
+          cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-metadata
+          path: metadata
+      - name: Compile, smoke test and package
+        env:
+          TARGET: ${{ matrix.target }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: ${{ matrix.cgo }}
+          NATIVE_SMOKE: ${{ matrix.native }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          UPSTREAM_SHA: ${{ needs.resolve.outputs.sha }}
+        run: bash scripts/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ipatool-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+  publish:
+    name: Verify and publish nightly
+    needs: [resolve, test, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-metadata
+          path: metadata
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ipatool-*
+          path: dist
+          merge-multiple: true
+      - run: python3 scripts/manifest.py
+      - name: Publish rolling prerelease after every target and test passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          if ! gh release view nightly >/dev/null 2>&1; then
+            gh release create nightly --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Nightly $VERSION" --notes-file metadata/release-notes.md
+          fi
+          gh release upload nightly dist/*.tar.gz dist/*.sha256sum dist/SHA256SUMS --clobber
+          gh release upload nightly dist/manifest.json --clobber
+          gh release edit nightly --prerelease --latest=false \
+            --title "Nightly $VERSION" --notes-file metadata/release-notes.md
+          cat metadata/release-notes.md >> "$GITHUB_STEP_SUMMARY"
