@@ -63,6 +63,7 @@ account for local testing. CI never needs, stores or uploads Apple credentials.
 For IPATool GUI, select the extracted `bin/ipatool` (`bin/ipatool.exe` on Windows)
 as the custom engine path. Keep the stable engine available for rollback. This
 repository builds the engine; a GUI update-channel switch is separate work.
+Clear the custom engine path to return to the existing managed stable engine.
 
 ## Validation
 
@@ -86,3 +87,6 @@ python3 -m unittest discover -s tests -v
 
 The automation is MIT licensed. Engine archives include the original upstream
 MIT license and attribution. These are unofficial experimental builds.
+
+See the [local smoke-test results](docs/smoke-test-2026-11-29.md) for verified
+App Store behavior and the remaining macOS download limitation.
