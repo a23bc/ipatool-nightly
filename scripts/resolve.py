@@ -5,19 +5,38 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 
-
-def api(endpoint):
-    return json.loads(subprocess.check_output(["gh", "api", endpoint], text=True))
+from check_updates import UPSTREAM, api, build_decision, published_manifest, recipe_digest
 
 
 def main():
-    upstream = "majd/ipatool"
+    upstream = UPSTREAM
     commit = api(f"repos/{upstream}/commits/main")
     sha = commit["sha"]
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Unexpected upstream commit SHA")
+    repository = os.environ["GITHUB_REPOSITORY"]
+    recipe = recipe_digest(Path(__file__).resolve().parents[1])
+    force = os.environ.get("FORCE_REBUILD", "false")
+    if force not in ("true", "false"):
+        raise ValueError("Unexpected force-rebuild value")
+    if force == "true" or os.environ["GITHUB_EVENT_NAME"] == "push":
+        should_build, reason = True, "Rebuilding after build-script changes or an explicit force request."
+    else:
+        should_build, reason = build_decision(sha, recipe, published_manifest(repository), repository)
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        output.write(f"sha={sha}\nshould_build={str(should_build).lower()}\n")
+    summary = (
+        f"## Nightly build decision\n\n{reason}\n\n"
+        f"Upstream commit: {sha}\n\nBuild recipe: {recipe}\n\n"
+        + ("Full build requested.\n" if should_build else "Skipped compilation and publication; existing downloads are unchanged.\n")
+    )
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+            output.write(summary)
+    print(reason)
+    if not should_build:
+        return
     tag = api(f"repos/{upstream}/releases/latest")["tag_name"]
     if not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError("Unexpected upstream stable version")
@@ -27,7 +46,6 @@ def main():
     if not number.isdigit() or not attempt.isdigit():
         raise ValueError("Unexpected workflow run identity")
     version = f"{tag.lstrip('v')}-nightly.{now:%Y%m%d}.{number}.{attempt}+{sha[:12]}"
-    repository = os.environ["GITHUB_REPOSITORY"]
     run_id = os.environ["GITHUB_RUN_ID"]
     metadata = {
         "schema_version": 1,
@@ -43,6 +61,7 @@ def main():
         "built_at": now.isoformat().replace("+00:00", "Z"),
         "build_repository": repository,
         "build_commit": os.environ["GITHUB_SHA"],
+        "build_recipe_sha256": recipe,
         "workflow_run_id": run_id,
         "workflow_run_attempt": int(attempt),
         "workflow_run_url": f"https://github.com/{repository}/actions/runs/{run_id}",
@@ -50,7 +69,7 @@ def main():
     Path("metadata").mkdir(exist_ok=True)
     Path("metadata/build.json").write_text(json.dumps(metadata, indent=2) + "\n")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        output.write(f"sha={sha}\nversion={version}\n")
+        output.write(f"version={version}\n")
     print(f"Building {upstream}@{sha} as {version}")
 
 

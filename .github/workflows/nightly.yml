@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '17 19 * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild even when upstream and the build recipe are unchanged'
+        type: boolean
+        required: false
+        default: false
   push:
     branches: [main]
     paths:
@@ -27,20 +33,26 @@ jobs:
     name: Resolve upstream and validate packaging
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       sha: ${{ steps.upstream.outputs.sha }}
       version: ${{ steps.upstream.outputs.version }}
+      should_build: ${{ steps.upstream.outputs.should_build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -v
-      - name: Resolve current upstream main commit
+      - name: Check upstream against the last successful published build
         id: upstream
         env:
           GH_TOKEN: ${{ github.token }}
+          FORCE_REBUILD: ${{ inputs.force && 'true' || 'false' }}
         run: python3 scripts/resolve.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.upstream.outputs.should_build == 'true'
         with:
           name: build-metadata
           path: metadata/build.json
@@ -50,6 +62,7 @@ jobs:
   test:
     name: Upstream Go tests
     needs: resolve
+    if: needs.resolve.outputs.should_build == 'true'
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
@@ -69,6 +82,7 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     needs: resolve
+    if: needs.resolve.outputs.should_build == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:

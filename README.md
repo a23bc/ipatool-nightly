@@ -7,21 +7,36 @@ Unofficial nightly builds of the **ipatool command-line engine** from
 automation, not a fork of the engine source. Each run resolves upstream `main` to
 one full commit SHA and builds that same commit for every platform.
 
-Builds run daily at **03:17 Asia/Shanghai (19:17 UTC)**, on build-script changes,
-and on manual dispatch. GitHub schedules may start late. Only a run with passing
-upstream Go tests and all six platform builds updates the rolling
+Updates are checked daily at **03:17 Asia/Shanghai (19:17 UTC)**. GitHub schedules
+may start late. If upstream main and the build recipe match the last successfully
+published nightly, compilation and publication are skipped; the version number
+and existing downloads stay unchanged. Build-script, workflow or test changes
+on main always trigger a rebuild. Manual dispatch checks for changes by default;
+select **force** in Run workflow to rebuild the same source explicitly.
+Only a run with passing upstream Go tests and all six platform builds updates the rolling
 [nightly prerelease](https://github.com/a23bc/ipatool-nightly/releases/tag/nightly).
+
+The published manifest records a fingerprint of the workflow, scripts and tests.
+This also retries a failed build-script update even when upstream has not changed.
+Failed attempts never replace the comparison baseline; API failures fail the check
+instead of being reported as no change. Documentation-only edits do not rebuild.
 
 ## Downloads
 
-| Platform | Direct tar.gz | nightly.link ZIP |
-| --- | --- | --- |
-| macOS Intel / x64 | [macos-amd64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-macos-amd64.tar.gz) | [ZIP](https://nightly.link/a23bc/ipatool-nightly/workflows/nightly.yml/main/ipatool-macos-amd64.zip) |
-| macOS Apple Silicon | [macos-arm64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-macos-arm64.tar.gz) | [ZIP](https://nightly.link/a23bc/ipatool-nightly/workflows/nightly.yml/main/ipatool-macos-arm64.zip) |
-| Linux x64 | [linux-amd64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-linux-amd64.tar.gz) | [ZIP](https://nightly.link/a23bc/ipatool-nightly/workflows/nightly.yml/main/ipatool-linux-amd64.zip) |
-| Linux ARM64 | [linux-arm64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-linux-arm64.tar.gz) | [ZIP](https://nightly.link/a23bc/ipatool-nightly/workflows/nightly.yml/main/ipatool-linux-arm64.zip) |
-| Windows x64 | [windows-amd64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-windows-amd64.tar.gz) | [ZIP](https://nightly.link/a23bc/ipatool-nightly/workflows/nightly.yml/main/ipatool-windows-amd64.zip) |
-| Windows ARM64 | [windows-arm64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-windows-arm64.tar.gz) | [ZIP](https://nightly.link/a23bc/ipatool-nightly/workflows/nightly.yml/main/ipatool-windows-arm64.zip) |
+| Platform | Direct tar.gz |
+| --- | --- |
+| macOS Intel / x64 | [macos-amd64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-macos-amd64.tar.gz) |
+| macOS Apple Silicon | [macos-arm64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-macos-arm64.tar.gz) |
+| Linux x64 | [linux-amd64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-linux-amd64.tar.gz) |
+| Linux ARM64 | [linux-arm64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-linux-arm64.tar.gz) |
+| Windows x64 | [windows-amd64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-windows-amd64.tar.gz) |
+| Windows ARM64 | [windows-arm64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-windows-arm64.tar.gz) |
+
+For **nightly.link ZIPs**, use the six run-specific links in the
+[latest nightly release notes](https://github.com/a23bc/ipatool-nightly/releases/tag/nightly).
+Workflow/branch latest-success links are intentionally not used: a successful
+no-change check has no build artifacts, and nightly.link does not include manual
+dispatches in that lookup. Run-specific links always identify the published build.
 
 The nightly.link ZIP wraps the tarball, SHA-256 sidecar and platform metadata.
 Actions artifacts are retained for 90 days; nightly.link cannot serve expired

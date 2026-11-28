@@ -51,12 +51,7 @@ def create_manifest(directory, metadata_file):
     return manifest
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--directory", default="dist")
-    parser.add_argument("--metadata", default="metadata/build.json")
-    args = parser.parse_args()
-    manifest = create_manifest(args.directory, args.metadata)
+def release_notes(manifest):
     notes = (
         f"Unofficial nightly build of [{manifest['upstream_repository']}]"
         f"({manifest['upstream_url']}) from upstream `main`.\n\n"
@@ -68,9 +63,25 @@ def main():
         "not notarized. Windows ARM64 is cross-built; the other five targets receive native CLI "
         "startup/help smoke tests. CI does not use an Apple account or validate App Store downloads.\n\n"
         "This rolling prerelease is replaced after the next complete successful build. "
-        "The manifest identifies the exact source commit and build.\n"
+        "The manifest identifies the exact source commit and build.\n\n"
+        "## nightly.link ZIP downloads\n\n"
+        "These links are pinned to this build run, including manually forced builds.\n\n"
     )
-    Path("metadata/release-notes.md").write_text(notes)
+    notes += "\n".join(
+        f"- [{item['target']}](https://nightly.link/{manifest['build_repository']}/actions/runs/"
+        f"{manifest['workflow_run_id']}/ipatool-{item['target']}.zip)"
+        for item in manifest["assets"]
+    ) + "\n"
+    return notes
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--directory", default="dist")
+    parser.add_argument("--metadata", default="metadata/build.json")
+    args = parser.parse_args()
+    manifest = create_manifest(args.directory, args.metadata)
+    Path("metadata/release-notes.md").write_text(release_notes(manifest))
     print(f"Verified all {len(manifest['assets'])} platform archives")
 
 
