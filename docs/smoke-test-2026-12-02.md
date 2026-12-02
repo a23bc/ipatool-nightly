@@ -14,6 +14,10 @@
 
 GUI 的实际渠道解析器也验证了三份线上清单；普通 Nightly 不带补丁，两个 Patch 渠道明确标记相同协议。
 
+另外通过 Release 说明中的固定运行 nightly.link 链接，实际 GET 下载三个渠道的 macOS Intel ZIP，
+最终均返回 HTTP 200。ZIP 完整性、包内 tar.gz 的 SHA-256、校验文件、平台元数据与
+build-info.json 的来源字段全部一致；普通 Nightly 的补丁列表为空，两个 Patch 包的协议均为 v1。
+
 ## 无变化时跳过编译
 
 [手动检查运行 46877733284](https://github.com/a23bc/ipatool-nightly/actions/runs/46877733284) 设置 force=false。
