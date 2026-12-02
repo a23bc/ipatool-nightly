@@ -108,4 +108,5 @@ python3 -m unittest discover -s tests -v
 ```
 
 本仓库自动化采用 MIT 许可；引擎包保留上游 MIT 许可。
-[早期本地冒烟记录](docs/smoke-test-2026-11-29.md) 只代表记录的旧构建，不代表三个新渠道的当前验证结果。
+[三渠道构建与应用冒烟记录](docs/smoke-test-2026-12-02.md) 列出本次已验证范围与限制。
+[早期本地记录](docs/smoke-test-2026-11-29.md) 仅代表其中记录的旧构建。
