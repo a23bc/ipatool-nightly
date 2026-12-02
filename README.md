@@ -1,107 +1,111 @@
-# ipatool nightly builds
+# ipatool builds & patches
 
-[![Nightly builds](https://github.com/a23bc/ipatool-nightly/actions/workflows/nightly.yml/badge.svg)](https://github.com/a23bc/ipatool-nightly/actions/workflows/nightly.yml)
+[![Engine builds](https://github.com/a23bc/ipatool-nightly/actions/workflows/nightly.yml/badge.svg)](https://github.com/a23bc/ipatool-nightly/actions/workflows/nightly.yml)
 
-Unofficial nightly builds of the **ipatool command-line engine** from
-[majd/ipatool](https://github.com/majd/ipatool). This repository maintains build
-automation, not a fork of the engine source. Each run resolves upstream `main` to
-one full commit SHA and builds that same commit for every platform.
+本仓库维护 [majd/ipatool](https://github.com/majd/ipatool) 的**构建脚本和可选补丁**。
+保留原仓库地址以兼容已有链接；所有产物均为自行构建，**不是上游官方二进制**。
+不发布 IPATool GUI 本体。
 
-Updates are checked daily at **03:17 Asia/Shanghai (19:17 UTC)**. GitHub schedules
-may start late. If upstream main and the build recipe match the last successfully
-published nightly, compilation and publication are skipped; the version number
-and existing downloads stay unchanged. Build-script, workflow or test changes
-on main always trigger a rebuild. Manual dispatch checks for changes by default;
-select **force** in Run workflow to rebuild the same source explicitly.
-Only a run with passing upstream Go tests and all six platform builds updates the rolling
-[nightly prerelease](https://github.com/a23bc/ipatool-nightly/releases/tag/nightly).
+## 三个独立渠道
 
-The published manifest records a fingerprint of the workflow, scripts and tests.
-This also retries a failed build-script update even when upstream has not changed.
-Failed attempts never replace the comparison baseline; API failures fail the check
-instead of being reported as no change. Documentation-only edits do not rebuild.
+| 渠道 | 上游代码基线 | 本地源码补丁 | GUI 独立加密 | 适合的场景 |
+| --- | --- | --- | --- | --- |
+| [Nightly](https://github.com/a23bc/ipatool-nightly/releases/tag/nightly) | main 的确切提交 | 无 | 不支持 | 测试纯上游尚未发布的变更 |
+| [Nightly Patch](https://github.com/a23bc/ipatool-nightly/releases/tag/nightly-patch) | main 的确切提交 | 加密会话 v1 | 支持 | 同时需要最新上游修复与独立加密，接受回归风险 |
+| [Stable Patch](https://github.com/a23bc/ipatool-nightly/releases/tag/stable-patch) | 最新非预发布的正式 release 标签对应提交 | 相同加密会话 v1 | 支持 | 需要独立加密时的默认推荐 |
 
-## Downloads
+Stable Patch 的“Stable”指**上游正式发布基线**，不代表补丁经过上游认可或保证无 bug。
+Nightly 和 Nightly Patch 跟踪未发布的 main，可能不稳定。上游原版正式二进制仍由
+[上游 Releases](https://github.com/majd/ipatool/releases) 提供。
 
-| Platform | Direct tar.gz |
-| --- | --- |
-| macOS Intel / x64 | [macos-amd64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-macos-amd64.tar.gz) |
-| macOS Apple Silicon | [macos-arm64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-macos-arm64.tar.gz) |
-| Linux x64 | [linux-amd64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-linux-amd64.tar.gz) |
-| Linux ARM64 | [linux-arm64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-linux-arm64.tar.gz) |
-| Windows x64 | [windows-amd64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-windows-amd64.tar.gz) |
-| Windows ARM64 | [windows-arm64](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-windows-arm64.tar.gz) |
+每个平台在同一渠道内使用同一个完整源码 SHA。三个渠道有独立清单、版本号、发布标签和
+下载文件；普通 Nightly 保留原下载路径与 nightly.link artifact 名称。
 
-For **nightly.link ZIPs**, use the six run-specific links in the
-[latest nightly release notes](https://github.com/a23bc/ipatool-nightly/releases/tag/nightly).
-Workflow/branch latest-success links are intentionally not used: a successful
-no-change check has no build artifacts, and nightly.link does not include manual
-dispatches in that lookup. Run-specific links always identify the published build.
+## 独立加密补丁：收益与限制
 
-The nightly.link ZIP wraps the tarball, SHA-256 sidecar and platform metadata.
-Actions artifacts are retained for 90 days; nightly.link cannot serve expired
-artifacts. Release downloads persist independently of artifact retention. The
-first successful build must finish before these links become available.
+仅两个 Patch 渠道提供可选的 `gui-encrypted-session-v1` 协议。
+未传递补丁参数时继续使用上游原有存储逻辑。
 
-Each tarball contains:
+**收益**：GUI 可为每个账户使用独立的 AES-256-GCM 加密凭据和 Cookie 文件，
+减少 ipatool 反复请求访问 macOS 共享钥匙串条目的密码弹窗。随机账户密钥通过一次性
+标准输入管道传入，不放进命令行参数、环境变量或日志。补丁初始化失败直接退出，
+不会退回共享系统凭据条目。
+
+**需要接受的代价**：
+
+- 需要信任我们维护的补丁、构建仓库和后续更新；它不是上游官方功能或官方签名二进制。
+- 加密记录**包含 Apple 密码**。这不是“不保存密码”，而是加密保存上游所需的完整记录。
+- GUI 仍用系统安全存储保护账户密钥。首次授权、钥匙串锁定或应用签名变化时，
+  仍可能要求系统密码；不能承诺完全没有密码框。
+- 新存储使用独立会话，首次通常需要重新登录。GUI 保留原存储会话供切回，不自动迁移明文凭据。
+- 恢复需要同时具备加密会话文件、含匹配密钥的设置，以及能解锁该系统保护的环境。
+  **丢失密钥无法解密，重新生成密钥不能恢复旧文件**；单独复制数据文件不等于可恢复备份。
+- 默认引擎与每个单独指定版本的模块都必须支持协议。普通 Nightly、上游原版正式二进制不支持。
+  GUI 应在下载与启用前明确说明全局引擎及模块选择的变化。
+- 同一账户的操作按顺序执行以保护 Cookie 一致性。
+- macOS 引擎仅临时签名（ad-hoc），无 Developer ID 签名及公证。Windows/Linux 未签名。
+  CI 只做离线测试，不使用真实 Apple 凭据，不证明真实登录/下载始终正常。
+
+## 构建时机
+
+每天 **03:17 Asia/Shanghai（19:17 UTC）**检查，GitHub 定时任务可能延迟。
+每个渠道分别与最近一次**成功发布**的源码 SHA、上游引用和构建配方摘要比较。
+上游源码或配方（workflow、脚本、测试、补丁）没有变化时跳过编译与发布，保留原版本和下载。
+正式版标签更新只影响 Stable Patch 的源码基线；main 更新只影响两个 Nightly 渠道的源码基线。
+共享配方变动可能触发三个渠道重建。
+
+手动 Run workflow 默认同样检查变化；`force` 才会强制重建。
+脚本变更推到 main 时重建。失败运行不会替代比较基线；API 错误会失败而不是假报“无更新”。
+文档单独修改不触发编译。上游结构与补丁插入点不匹配时会失败，绝不悄悄发布缺少补丁的 Patch。
+
+## 下载与验证
+
+在对应渠道 Release 中按平台下载：
+
+- `ipatool-<channel>-macos-amd64.tar.gz` / `macos-arm64`
+- `ipatool-<channel>-linux-amd64.tar.gz` / `linux-arm64`
+- `ipatool-<channel>-windows-amd64.tar.gz` / `windows-arm64`
+
+其中 `<channel>` 为 `nightly`、`nightly-patch` 或 `stable-patch`。
+每个包包含：
 
 ```text
-bin/ipatool          # bin/ipatool.exe on Windows
-LICENSE             # original upstream MIT license
-build-info.json     # full upstream/build commits, version and workflow URL
+bin/ipatool          # Windows: bin/ipatool.exe
+LICENSE             # 上游 MIT 许可证
+build-info.json     # 渠道、补丁协议、源码/构建 SHA、配方摘要与 CI 运行来源
 ```
 
-The release also includes `<archive>.sha256sum`, `SHA256SUMS`, and
-[manifest.json](https://github.com/a23bc/ipatool-nightly/releases/download/nightly/manifest.json).
-The manifest records the exact engine version, source commit, workflow run,
-platforms, download URLs and digests. Compare the full source/build identity
-when checking nightly updates: semantic-version build metadata alone is not enough.
-Rolling assets update in place; a checksum mismatch during publication should
-cause a retry, never bypass verification.
-
-## Verify and run on macOS Intel
+每个渠道同时发布 `manifest.json`、`SHA256SUMS` 和每个包的 `.sha256sum`。
+GUI 校验来自原站的清单、校验文件、压缩包 SHA-256 和包内来源；镜像只能加速二进制下载。
+滚动发布期间若清单和文件短暂不一致，请重试，不能跳过验证。
 
 ```bash
-mkdir ipatool-nightly-test
-cd ipatool-nightly-test
-curl -fLO https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-macos-amd64.tar.gz
-curl -fLO https://github.com/a23bc/ipatool-nightly/releases/download/nightly/ipatool-nightly-macos-amd64.tar.gz.sha256sum
-shasum -a 256 -c ipatool-nightly-macos-amd64.tar.gz.sha256sum
-tar -xzf ipatool-nightly-macos-amd64.tar.gz
+# 示例：macOS Intel 上验证 Stable Patch
+curl -fLO https://github.com/a23bc/ipatool-nightly/releases/download/stable-patch/ipatool-stable-patch-macos-amd64.tar.gz
+curl -fLO https://github.com/a23bc/ipatool-nightly/releases/download/stable-patch/ipatool-stable-patch-macos-amd64.tar.gz.sha256sum
+shasum -a 256 -c ipatool-stable-patch-macos-amd64.tar.gz.sha256sum
+tar -xzf ipatool-stable-patch-macos-amd64.tar.gz
 ./bin/ipatool --version
 ```
 
-Select the appropriate archive for other platforms. macOS builds are ad-hoc
-signed, **not Developer ID signed or notarized**. Use an existing authorized Apple
-account for local testing. CI never needs, stores or uploads Apple credentials.
+每个渠道 Release 说明包含**固定到该次运行**的 nightly.link ZIP 链接。
+普通 Nightly artifact 名为 `ipatool-<target>`；Patch 为 `ipatool-<channel>-<target>`。
+ZIP 内包含 tar.gz、校验文件和平台元数据。Actions artifacts 保存 90 天，过期后 nightly.link
+不能下载；Release 下载独立保留。不使用“最新成功运行”链接，因为成功的无变化检查没有构建产物。
+新渠道首次完整构建成功前没有可下载版本。
 
-For IPATool GUI, select the extracted `bin/ipatool` (`bin/ipatool.exe` on Windows)
-as the custom engine path. Keep the stable engine available for rollback. This
-repository builds the engine; a GUI update-channel switch is separate work.
-Clear the custom engine path to return to the existing managed stable engine.
+## 验证范围
 
-## Validation
-
-- Go is selected from the pinned upstream commit's `go.mod`.
-- Dependencies are checked with `go mod verify`.
-- Upstream `go generate ./...` and `go test -timeout 20m ./...` run on macOS Intel.
-- macOS Intel/ARM, Linux x64/ARM and Windows x64 execute `--version` and command
-  `--help` smoke tests on native runners. Windows ARM64 is cross-built on Windows
-  x64; CI does not execute that target natively.
-- Packaging checks reject missing platforms, mixed commits and invalid checksums.
-- CI does **not** validate authenticated App Store operations. Login recovery,
-  search, version history and real downloads need a separate local smoke test.
-- Actions are pinned to commit SHAs. Build jobs are read-only; only the final
-  publish job can write release assets.
-
-Run the packaging checks with Python 3; no third-party dependencies are needed:
+- Go 版本来自确切源码提交的 go.mod；执行 `go mod verify`。
+- 每个渠道执行上游生成代码及全套 Go 测试；两个 Patch 包含额外协议、加密和损坏文件测试。
+- macOS Intel/ARM、Linux x64/ARM、Windows x64 原生执行 CLI version/help 冒烟。
+- Windows ARM64 在 Windows x64 交叉编译，CI 无该目标原生执行验证。
+- 打包检查拒绝平台缺失、混合来源、补丁身份不符与校验错误；全部平台和测试通过后才更新该渠道。
+- Actions 固定到 commit SHA；只有最终 publish job 有 release 写权限。
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-The automation is MIT licensed. Engine archives include the original upstream
-MIT license and attribution. These are unofficial experimental builds.
-
-See the [local smoke-test results](docs/smoke-test-2026-11-29.md) for verified
-App Store behavior and the remaining macOS download limitation.
+本仓库自动化采用 MIT 许可；引擎包保留上游 MIT 许可。
+[早期本地冒烟记录](docs/smoke-test-2026-11-29.md) 只代表记录的旧构建，不代表三个新渠道的当前验证结果。

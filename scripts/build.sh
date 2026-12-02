@@ -2,6 +2,7 @@
 set -euo pipefail
 
 : "${TARGET:?}" "${GOOS:?}" "${GOARCH:?}" "${VERSION:?}" "${UPSTREAM_SHA:?}"
+: "${BUILD_CHANNEL:?}"
 root=$(pwd)
 if command -v python3 >/dev/null 2>&1; then python=python3; else python=python; fi
 test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_SHA"
@@ -10,6 +11,12 @@ if [[ "${NATIVE_SMOKE:-true}" == true ]]; then
   test "$(go env GOHOSTARCH)" = "$GOARCH"
 fi
 mkdir -p .work
+if [[ "$BUILD_CHANNEL" == nightly-patch || "$BUILD_CHANNEL" == stable-patch ]]; then
+  "$python" scripts/apply_gui_session.py upstream
+elif [[ "$BUILD_CHANNEL" != nightly ]]; then
+  printf 'Unknown build channel: %s\n' "$BUILD_CHANNEL" >&2
+  exit 1
+fi
 extension=""
 if [[ "$GOOS" == windows ]]; then extension=.exe; fi
 binary="$root/.work/ipatool$extension"
@@ -29,6 +36,12 @@ if [[ "$GOOS" == darwin ]]; then
 fi
 if [[ "${NATIVE_SMOKE:-true}" == true ]]; then
   "$binary" --version | grep -F -- "$VERSION"
+  if [[ "$BUILD_CHANNEL" != nightly ]]; then
+    "$binary" --help | grep -F -- '--gui-encrypted-session-v1'
+  elif "$binary" --help | grep -qF -- '--gui-encrypted-session-v1'; then
+    printf 'Ordinary Nightly unexpectedly contains the GUI patch\n' >&2
+    exit 1
+  fi
   for command in auth search download purchase list-purchases list-versions get-version-metadata; do
     "$binary" "$command" --help >/dev/null
   done

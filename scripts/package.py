@@ -7,6 +7,7 @@ import io
 import json
 from pathlib import Path
 import tarfile
+from channels import archive_stem
 
 TARGETS = (
     "macos-amd64", "macos-arm64",
@@ -26,7 +27,8 @@ def create_package(binary, license_file, metadata_file, target, go_version, outp
     })
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    name = f"ipatool-nightly-{target}.tar.gz"
+    stem = archive_stem(metadata.get("channel", "nightly"), target)
+    name = f"{stem}.tar.gz"
     executable = "ipatool.exe" if target.startswith("windows-") else "ipatool"
     info_bytes = (json.dumps(metadata, indent=2) + "\n").encode()
     epoch = metadata["source_date_epoch"]
@@ -48,7 +50,7 @@ def create_package(binary, license_file, metadata_file, target, go_version, outp
         "sha256": digest,
         "size": (output_dir / name).stat().st_size,
     })
-    (output_dir / f"ipatool-nightly-{target}.json").write_text(
+    (output_dir / f"{stem}.json").write_text(
         json.dumps(metadata, indent=2) + "\n"
     )
     return metadata

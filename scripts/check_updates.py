@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from channels import GUI_PATCH, is_patched, validate_channel
 
 UPSTREAM = "majd/ipatool"
 
@@ -28,8 +29,9 @@ def api(endpoint, *, allow_missing=False, accept="application/vnd.github+json"):
 
 def recipe_digest(root):
     root = Path(root)
-    files = [root / ".github/workflows/nightly.yml"]
-    for directory in ("scripts", "tests"):
+    files = list((root / ".github/workflows").glob("*.yml"))
+    files.extend((root / ".github/workflows").glob("*.yaml"))
+    for directory in ("scripts", "tests", "patches"):
         files.extend(path for path in (root / directory).rglob("*")
                      if path.is_file() and "__pycache__" not in path.parts
                      and path.suffix != ".pyc")
@@ -41,12 +43,13 @@ def recipe_digest(root):
     return digest.hexdigest()
 
 
-def published_manifest(repository):
-    release = api(f"repos/{repository}/releases/tags/nightly", allow_missing=True)
+def published_manifest(repository, channel="nightly"):
+    validate_channel(channel)
+    release = api(f"repos/{repository}/releases/tags/{channel}", allow_missing=True)
     if release is None:
         return None
-    if release.get("draft") or not release.get("prerelease"):
-        raise ValueError("The nightly channel must be a published prerelease")
+    if release.get("draft") or release.get("prerelease") != (channel != "stable-patch"):
+        raise ValueError(f"Unexpected published release state for {channel}")
     assets = [asset for asset in release["assets"] if asset["name"] == "manifest.json"]
     if not assets:
         return None
@@ -58,15 +61,24 @@ def published_manifest(repository):
     )
 
 
-def build_decision(sha, recipe, manifest, repository):
+def build_decision(sha, recipe, manifest, repository, channel="nightly", upstream_ref="main"):
+    validate_channel(channel)
     if manifest is None:
-        return True, "No published nightly manifest exists yet."
+        return True, f"No published {channel} manifest exists yet."
     expected = {
-        "schema_version": 1, "channel": "nightly", "build_repository": repository,
-        "upstream_repository": UPSTREAM, "upstream_ref": "main",
+        "schema_version": 1, "channel": channel, "build_repository": repository,
+        "upstream_repository": UPSTREAM,
     }
     if not isinstance(manifest, dict) or any(manifest.get(k) != v for k, v in expected.items()):
-        raise ValueError("Unexpected published nightly identity")
+        raise ValueError("Unexpected published channel identity")
+    previous_ref = manifest.get("upstream_ref")
+    if not isinstance(previous_ref, str) or not re.fullmatch(r"main|v?[0-9]+\.[0-9]+\.[0-9]+", previous_ref):
+        raise ValueError("Unexpected published upstream reference")
+    if previous_ref != upstream_ref:
+        return True, "The upstream release reference has changed."
+    patches = [GUI_PATCH] if is_patched(channel) else []
+    if manifest.get("source_patches", []) != patches or manifest.get("gui_session_protocol", 0) != int(is_patched(channel)):
+        return True, "The channel's patch capabilities have changed."
     if not isinstance(manifest.get("upstream_commit"), str) or not re.fullmatch(
         r"[0-9a-f]{40}", manifest["upstream_commit"]
     ):
@@ -77,7 +89,7 @@ def build_decision(sha, recipe, manifest, repository):
     ):
         raise ValueError("Unexpected published build recipe fingerprint")
     if manifest["upstream_commit"] != sha:
-        return True, "Upstream main has changed since the last published nightly."
+        return True, f"Upstream {upstream_ref} has changed since the last published {channel}."
     if previous_recipe != recipe:
         return True, "The build recipe has changed or has no recorded fingerprint yet."
     run_id = str(manifest.get("workflow_run_id", ""))
@@ -86,4 +98,4 @@ def build_decision(sha, recipe, manifest, repository):
     run = api(f"repos/{repository}/actions/runs/{run_id}")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         return True, "The published manifest does not belong to a successful completed run."
-    return False, "Upstream main and the build recipe match the last successful nightly."
+    return False, f"Upstream {upstream_ref} and the build recipe match the last successful {channel}."

@@ -141,7 +141,7 @@ class ResolveTests(unittest.TestCase):
             "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
             "GITHUB_RUN_NUMBER": "5", "GITHUB_RUN_ATTEMPT": "1",
             "GITHUB_RUN_ID": "456", "GITHUB_SHA": "e" * 40,
-            "FORCE_REBUILD": "false",
+            "FORCE_REBUILD": "false", "BUILD_CHANNEL": "nightly",
         })
         environment.start()
         self.addCleanup(environment.stop)
