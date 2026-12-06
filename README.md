@@ -11,8 +11,8 @@
 | 渠道 | 上游代码基线 | 本地源码补丁 | GUI 独立加密 | 适合的场景 |
 | --- | --- | --- | --- | --- |
 | [Nightly](https://github.com/a23bc/ipatool-nightly/releases/tag/nightly) | main 的确切提交 | 无 | 不支持 | 测试纯上游尚未发布的变更 |
-| [Nightly Patch](https://github.com/a23bc/ipatool-nightly/releases/tag/nightly-patch) | main 的确切提交 | 加密会话 v1 | 支持 | 同时需要最新上游修复与独立加密，接受回归风险 |
-| [Stable Patch](https://github.com/a23bc/ipatool-nightly/releases/tag/stable-patch) | 最新非预发布的正式 release 标签对应提交 | 相同加密会话 v1 | 支持 | 需要独立加密时的默认推荐 |
+| [Nightly Patch](https://github.com/a23bc/ipatool-nightly/releases/tag/nightly-patch) | main 的确切提交 | 加密会话 v1、版本并发查询 | 支持 | 同时需要最新上游修复与独立加密，接受回归风险 |
+| [Stable Patch](https://github.com/a23bc/ipatool-nightly/releases/tag/stable-patch) | 最新非预发布的正式 release 标签对应提交 | 相同的加密与版本查询补丁 | 支持 | 需要独立加密时的默认推荐 |
 
 Stable Patch 的“Stable”指**上游正式发布基线**，不代表补丁经过上游认可或保证无 bug。
 Nightly 和 Nightly Patch 跟踪未发布的 main，可能不稳定。上游原版正式二进制仍由
@@ -42,9 +42,30 @@ Nightly 和 Nightly Patch 跟踪未发布的 main，可能不稳定。上游原�
   **丢失密钥无法解密，重新生成密钥不能恢复旧文件**；单独复制数据文件不等于可恢复备份。
 - 默认引擎与每个单独指定版本的模块都必须支持协议。普通 Nightly、上游原版正式二进制不支持。
   GUI 应在下载与启用前明确说明全局引擎及模块选择的变化。
-- 同一账户的操作按顺序执行以保护 Cookie 一致性。
+- 同一账户的进程按顺序执行以保护 Cookie 一致性。版本元数据批量查询在单个进程内并发，复用同一账户和 Cookie 容器。
 - macOS 引擎仅临时签名（ad-hoc），无 Developer ID 签名及公证。Windows/Linux 未签名。
   CI 只做离线测试，不使用真实 Apple 凭据，不证明真实登录/下载始终正常。
+
+## 版本元数据批量查询
+
+两个 Patch 渠道额外提供 `get-version-metadata-batch`，普通 Nightly 保持上游代码不变。
+一次最多接收 64 个版本 ID，通过 `--concurrency 1..8` 限制同时进行的查询。
+单个进程只读取一次账户；令牌过期时先等当前查询结束，再统一刷新一次登录，重试过期项。
+每个版本完成后立即输出一行 JSON，返回元数据或 `itemError`，无需等待较慢的版本。
+令牌过期的暂时错误会等待共享刷新并重试后再输出最终结果，一项失败不会丢弃其他结果。
+GUI 会先检测命令支持情况，旧引擎继续使用原来的逐项查询。
+
+`get-version-metadata-pool` 在同一个进程内接收 JSON 行形式的动态队列。完成一项就补入下一项，
+始终最多同时查询 `--concurrency` 项；替换队列会保留仍可见的查询，取消离屏项并优先处理新视口。
+每次替换最多包含 64 个 ID，GUI 随完成事件持续补充，关闭输入后排空退出。
+加密模式下只有此命令使用固定长度输入帧：先读取原有 43 字节密钥，再读取队列 JSON，
+普通命令继续使用原来的单次密钥管道。密钥不会进入命令行、环境变量或队列 JSON。
+
+```bash
+ipatool get-version-metadata-batch -i <app-id> \
+  --external-version-id <version-id-1> --external-version-id <version-id-2> \
+  --concurrency 8 --format json --non-interactive
+```
 
 ## 构建时机
 
