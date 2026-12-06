@@ -21,7 +21,7 @@ def apply(root, overlay=None):
         '	dependencies.CookieJar = newCookieJar(stateDirectory)\n'
         '	dependencies.Keychain = newKeychain(stateDirectory, interactive)',
         '	if guiEncryptedSessionV1 {\n'
-        '		if err := initGUIEncryptedSession(); err != nil { return err }\n'
+        '		if err := initGUIEncryptedSession(cmd.Name() == "get-version-metadata-pool"); err != nil { return err }\n'
         '	} else {\n'
         '		if guiStateDirectory != "" { return errors.New("--gui-state-dir requires --gui-encrypted-session-v1") }\n'
         '		stateDirectory := util.Must(prepareStateDirectory(dependencies.OS, dependencies.Machine.HomeDirectory()))\n'
@@ -40,10 +40,13 @@ def apply(root, overlay=None):
         '	cmd.PersistentFlags().BoolVar(&guiEncryptedSessionV1, "gui-encrypted-session-v1", false, "use encrypted credentials and cookies; read a 32-byte base64url key from stdin")\n'
         '	cmd.PersistentFlags().StringVar(&guiStateDirectory, "gui-state-dir", "", "explicit isolated directory for the encrypted GUI session (no legacy migration)")\n\n'
         '	cmd.AddCommand(authCmd())')
+    root_cmd = replace_once(root_cmd, '\tcmd.AddCommand(getVersionMetadataCmd())',
+                            '\tcmd.AddCommand(getVersionMetadataCmd())\n\tcmd.AddCommand(getVersionMetadataBatchCmd())\n\tcmd.AddCommand(getVersionMetadataPoolCmd())')
     # A pre-run failure must never retry opening the default OS credential store.
     root_cmd = replace_once(root_cmd, '			initWithCommand(cmd)',
                             '			dependencies.Logger = newLogger(OutputFormatJSON, false)')
-    for relative in ("cmd/gui_session.go", "cmd/gui_session_test.go", "internal/guisession"):
+    added_paths = [str(source.relative_to(overlay)) for source in overlay.rglob("*.go")]
+    for relative in [*added_paths, "internal/guisession"]:
         if (root / relative).exists():
             raise ValueError(f"Refusing to overwrite existing upstream path: {relative}")
     (root / "cmd/common.go").write_text(common)

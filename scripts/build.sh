@@ -38,6 +38,8 @@ if [[ "${NATIVE_SMOKE:-true}" == true ]]; then
   "$binary" --version | grep -F -- "$VERSION"
   if [[ "$BUILD_CHANNEL" != nightly ]]; then
     "$binary" --help | grep -F -- '--gui-encrypted-session-v1'
+    "$binary" get-version-metadata-batch --help | grep -F -- '--concurrency'
+    "$binary" get-version-metadata-pool --help | grep -F -- '--concurrency'
   elif "$binary" --help | grep -qF -- '--gui-encrypted-session-v1'; then
     printf 'Ordinary Nightly unexpectedly contains the GUI patch\n' >&2
     exit 1
